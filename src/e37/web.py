@@ -10,9 +10,9 @@ NO BROWSER NEEDED SO FAR. Login is a plain form POST and the reports come as JSO
 from a handler the UI itself calls, so urllib and a cookie jar are enough. Scrapling
 (the `web` extra) stays reserved for pages that turn out to need a real browser.
 
-ONE SESSION PER RUN. The site picker is server-side session state, so two runs
-sharing a session would switch shop under each other. A Session is made, used and
-dropped; nothing here is global and nothing is written to disk.
+ONE SHOP SESSION PER RUN. The site picker is server-side state. A new cookie
+jar is created for each run. On macOS an account can opt into reusing just
+the expiring authentication cookie, validated against the Admin home page.
 
 READ ONLY. Nothing in this module posts a form that saves. Keep it that way unless
 a command explicitly exists to change something, with --dry-run first.
@@ -25,7 +25,7 @@ from html import unescape
 from urllib import parse, request
 from urllib.error import HTTPError, URLError
 
-from . import E37Error, __version__
+from . import E37Error, __version__, login_cache
 
 BASE_URL = "https://admin3.e37.se/"
 USER_AGENT = f"Mozilla/5.0 (compatible; e37-cli/{__version__}; +https://github.com/Wesports-Scandinavia-AB/e37-cli)"
@@ -43,6 +43,10 @@ def base_url(account):
     return m.group(1) if m else BASE_URL
 
 
+class _Unauthorized(E37Error):
+    """An explicit HTTP 401, distinct from outages and permission errors."""
+
+
 class Session:
     """A signed-in E37 Admin session for one account."""
 
@@ -55,9 +59,19 @@ class Session:
         self.base = base_url(account)
         self.timeout = timeout
         self._mfa_prompt = mfa_prompt
-        self._jar = http.cookiejar.CookieJar()
+        policy = http.cookiejar.DefaultCookiePolicy(
+            strict_ns_domain=http.cookiejar.DefaultCookiePolicy.DomainStrictNonDomain)
+        self._jar = http.cookiejar.CookieJar(policy)
         self._op = request.build_opener(request.HTTPCookieProcessor(self._jar))
+        cache = login_cache.for_account(account)
+        if cache and cache.restore(self._jar):
+            if self._resume():
+                return
+            cache.clear()
+            self._jar.clear()
         self._login(account["webshopId"], web["email"], web["password"])
+        if cache:
+            cache.save(self._jar)
 
     # ---- transport -----------------------------------------------------------
 
@@ -71,7 +85,8 @@ class Session:
         try:
             return self._op.open(req, timeout=self.timeout)
         except HTTPError as e:
-            raise E37Error(f"E37 Admin svarade HTTP {e.code} på {url.split('?')[0]}")
+            error = _Unauthorized if e.code == 401 else E37Error
+            raise error(f"E37 Admin svarade HTTP {e.code} på {url.split('?')[0]}")
         except URLError as e:
             raise E37Error(f"Nådde inte {self.base}: {e.reason}")
 
@@ -89,6 +104,21 @@ class Session:
             return r.geturl(), r.read().decode("utf-8", errors="replace")
 
     # ---- login ---------------------------------------------------------------
+
+    def _resume(self):
+        """Validate on a read-only GET before the caller can submit any forms."""
+        try:
+            final, html = self._page(self.base)
+        except _Unauthorized:
+            return False
+        if not final.startswith(self.base):
+            raise E37Error("Unexpected admin origin during login validation.")
+        if _is_login_page(html) or _is_mfa_page(html) or not self._has_auth_cookie():
+            return False
+        if "btnLogOut" not in html:
+            raise E37Error("Could not verify the E37 Admin home page.")
+        self._adopt_home(html)
+        return True
 
     def _login(self, shop_id, email, password):
         final, html = self._page(self.base)
@@ -116,8 +146,7 @@ class Session:
             code = prompt(self.account["name"], attempt)
             if not code or not code.strip():
                 raise E37Error("MFA-inloggningen avbröts. Ingen kod skickades.")
-            # Use fresh WebForms state on every attempt. Never remember the
-            # device: sessions belong to this run and must not be shared.
+            # Use fresh WebForms state. Never request a trusted device.
             data = _hidden(html)
             data.update({"tbVerifyCode": code.strip(),
                          "btnVerifyCode.x": "10", "btnVerifyCode.y": "10"})
@@ -127,9 +156,10 @@ class Session:
         raise E37Error("E37 godkände inte MFA-koden efter tre försök. Kör kommandot igen för en ny inloggning.")
 
     def _has_auth_cookie(self):
-        """E37 hands out .E37ADMINAUTH on a successful login and on nothing else, so the
-        cookie says the session is signed in without reading the page."""
-        return any("ADMINAUTH" in c.name.upper() for c in self._jar)
+        """Check the exact cookie issued by this E37 host."""
+        host = parse.urlsplit(self.base).hostname
+        return any(c.name == login_cache.AUTH and c.domain.lstrip(".") == host
+                   and c.value and not c.is_expired() for c in self._jar)
 
     def _adopt_home(self, html):
         """Keep the start page, and settle whether this instance has a shop picker.

@@ -32,6 +32,7 @@ import sys
 from . import E37Error
 
 SERVICE = "e37-cli"
+LOGIN_SERVICE = "e37-cli-login"
 
 
 def backend():
@@ -59,6 +60,7 @@ def put(name, value):
     if sys.platform == "win32":
         _win_put(name, raw)
     elif sys.platform == "darwin":
+        forget_login(name)
         _mac_put(name, raw)
     else:
         _unsupported()
@@ -69,6 +71,7 @@ def delete(name):
     if sys.platform == "win32":
         return _win_delete(name)
     if sys.platform == "darwin":
+        forget_login(name)
         return _mac_delete(name)
     _unsupported()
 
@@ -210,8 +213,8 @@ def _mac_unhex(text):
         return text
 
 
-def _mac_get(name):
-    r = _security(["find-generic-password", "-s", SERVICE, "-a", name, "-w"])
+def _mac_get(name, service=SERVICE):
+    r = _security(["find-generic-password", "-s", service, "-a", name, "-w"])
     if r.returncode == 44:  # errSecItemNotFound
         return None
     if r.returncode:
@@ -219,17 +222,17 @@ def _mac_get(name):
     return _mac_unhex(r.stdout.rstrip("\n"))
 
 
-def _mac_put(name, raw):
+def _mac_put(name, raw, service=SERVICE):
     # -U updates an existing item in place. The account name is a slug we
     # validated, so it needs no quoting; the value goes hex-encoded.
-    cmd = f"add-generic-password -U -s {SERVICE} -a {name} -X {raw.encode('utf-8').hex()}\n"
+    cmd = f"add-generic-password -U -s {service} -a {name} -X {raw.encode('utf-8').hex()}\n"
     r = _security(["-i"], stdin=cmd)
     if r.returncode or "error" in r.stderr.lower():
-        raise E37Error(f"Nyckelringen: skrivning misslyckades ({r.stderr.strip()})")
+        raise E37Error("Keychain write failed.")
 
 
-def _mac_delete(name):
-    r = _security(["delete-generic-password", "-s", SERVICE, "-a", name])
+def _mac_delete(name, service=SERVICE):
+    r = _security(["delete-generic-password", "-s", service, "-a", name])
     if r.returncode == 44:
         return False
     if r.returncode:
@@ -252,3 +255,25 @@ def _mac_names():
         elif line.startswith('"svce"<blob>="'):
             svce = line.split('="', 1)[1].rstrip('"')
     return out
+
+
+def login_record(name):
+    """The separate, opt-in login record never appears in account listings."""
+    raw = _mac_get(name, LOGIN_SERVICE)
+    if not raw:
+        return None
+    try:
+        record = json.loads(raw)
+    except ValueError:
+        return None
+    return record if isinstance(record, dict) else None
+
+
+def put_login(name, record):
+    _mac_put(name, json.dumps(record, separators=(",", ":")), LOGIN_SERVICE)
+    if login_record(name) != record:
+        raise E37Error("Could not verify login storage in Keychain.")
+
+
+def forget_login(name):
+    return _mac_delete(name, LOGIN_SERVICE)

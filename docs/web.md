@@ -243,7 +243,8 @@ e37 web delivery-text set FIL          sätt från CSV/xlsx (art-nr;datum), --dr
 - **Flera instanser samtidigt:** vi behöver vara inloggade i flera E37-instanser på en gång, till exempel två bolags butiker. Varje instans är en egen post i nyckelringen med eget webbshop-ID, egen server (admin2 eller admin3) och egen inloggning. Därför:
   - **En session per konto.** Det är ett eget `Session`-objekt med egen cookie-jar. Ingenting i `web.py` får vara global state, så att två konton kan köras i samma process eller i varsin.
   - **Butiksvalet sitter i sessionen på serversidan.** Två jobb mot samma konto som delar session byter butik under fötterna på varandra, och det märks inte förrän fel butik har fått en ändring. Varje körning loggar därför in i en egen session och delar den inte. Kontrollera butiksvalet igen innan varje skrivning, inte bara efter bytet.
-  - **Sessioner sparas inte mellan körningar** i första versionen. Inloggningen är ett enda POST-anrop. Behövs det senare, lägg sessionscookien i nyckelringen bredvid kontot, inte i en fil.
+  - **Login reuse (macOS, 0.19.0).** See the [account commands](../README.md#reuse-a-web-login-on-macos). Opt-in is per stored account. The separate Keychain service `e37-cli-login` records only the authentication cookie and its scope, generation and expiry. The scope includes the account name, admin URL, webshop ID and web login identity. Each invocation creates a fresh cookie jar and a new server-side shop session. Never persist the shop session, trusted device state or MFA code.
+  - **Validation.** Restore an unexpired host-only `.E37ADMINAUTH` over HTTPS. A read-only home page request must show the logged-in UI. A login prompt, MFA page or HTTP 401 discards the local ticket and starts normal sign-in. Permission errors, network failures and unrecognized pages stop the command. Validation runs before the requested operation. A failed write is never replayed by this flow.
   - **`--account` är obligatoriskt** för `e37 web` när fler än ett konto är konfigurerat, precis som för `e37 order`. Ingen standardinstans, eftersom en skrivning mot fel instans är det värsta felet modulen kan göra.
   - **Varje loggrad, CSV-rad och felsökningsfil** tar med kontonamnet, inte bara webbplatsen. Två instanser kan ha webbplatser med samma namn.
 - **Webbplatser och texter:** mallen per webbplats (`Förväntas åter i lager: {date}` och så vidare) är data, inte kod. Lägg den i kontot, eftersom texterna är butikens egna.
@@ -287,4 +288,6 @@ App-MFA verifierades på Windows med kodfönstret: efter angiven kod returnerade
 E-post-MFA är rapporterat av användaren. Samma kodformulär stöds oavsett varifrån
 koden kommer, men e-postflödets faktiska formulär och eventuell separat knapp för
 att begära ett mejl har inte verifierats live. CLI:et väljer inte automatiskt en
-annan MFA-metod eller begär omsändning. Mac-dialogen är inte provkörd på en Mac.
+annan MFA-metod eller begär omsändning.
+
+The AppleScript dialog was verified on macOS on 28 December 2026.

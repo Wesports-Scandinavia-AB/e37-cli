@@ -161,6 +161,26 @@ kommandot. Agentens verktygstimeout bör vara minst fyra minuter.
 
 Se `docs/README.md`: Order-API, OpenAPI-spec, MCP-servern och anteckningar om webbgränssnittet.
 
+### Reuse a web login on macOS
+
+Login reuse is off by default. Enable it for a stored account on a personal Mac.
+
+```sh
+e37 account session my-shop enable
+e37 sites --account my-shop
+e37 account session my-shop status
+```
+
+After a successful login, macOS Keychain holds the expiring authentication
+cookie for at most one hour. E37 can end access earlier. Each command checks
+access with E37 and starts a fresh shop session. When the login expires, the
+next command uses the normal sign-in flow, including MFA when required.
+
+Use `e37 account session my-shop clear` to forget the local login or
+`e37 account session my-shop disable` to also turn off reuse. Neither command
+revokes an active session on the server. Updating or removing an account
+disables reuse. Other operating systems keep the previous sign-in behavior.
+
 ## Från Python
 
 ```python

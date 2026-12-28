@@ -33,6 +33,14 @@ med resultatet i vanlig svenska, inte med kommandoutskrifter.
   Har agenten en PTY, sätt `E37_MFA_MODE=dialog` för att få samma fönster.
   Koden sparas aldrig. Avbrott eller tre underkända koder stoppar kommandot.
 
+## Login reuse on macOS
+
+Use `e37 account session NAME status` to check whether local login reuse is enabled.
+Use `enable` only on request. The next successful sign-in can be reused for up to
+one hour. Each command gets independent shop state. Enter MFA codes only in the
+local prompt. Use `clear` to forget the local login or `disable` to stop reuse too.
+These commands have no effect on other active sessions.
+
 ## Vilket konto?
 
 En person kan ha flera E37-instanser, även för olika bolag. Varje instans är ett

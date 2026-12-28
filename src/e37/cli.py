@@ -107,6 +107,12 @@ def cmd_account_add(a):
     return 0
 
 
+def cmd_account_session(a):
+    from . import login_cache
+    print(login_cache.configure(a.name, a.action))
+    return 0
+
+
 def cmd_account_remove(a):
     if keychain.delete(a.name):
         print(f"Tog bort {a.name} ur {keychain.backend()}.")
@@ -1091,6 +1097,15 @@ def _add_account_commands(sub):
     s.add_argument("--dialog", action="store_true", help="open a window for the values (see above)")
     s.set_defaults(fn=cmd_account_add)
 
+    s = _parser(sub, "session", "manage login reuse for one stored macOS account",
+                "Enable reuse of the expiring login in macOS Keychain for up to an hour. "
+                "Clear removes the local login. Disable also turns off reuse. "
+                "Neither signs out other sessions.",
+                "example: e37 account session vartex-outdoor enable")
+    s.add_argument("name")
+    s.add_argument("action", choices=("status", "enable", "clear", "disable"), nargs="?", default="status")
+    s.set_defaults(fn=cmd_account_session)
+
     s = _parser(sub, "remove", "delete one E37 instance from the keychain",
                 epilog="example:\n  e37 account remove vartex-outdoor")
     s.add_argument("name")
@@ -1605,7 +1620,7 @@ def main(argv=None):
     _json_flag(s)
     s.set_defaults(fn=cmd_sites)
 
-    ac = _parser(sub, "account", "your E37 instances in the OS keychain: list, add, remove")
+    ac = _parser(sub, "account", "your E37 instances in the OS keychain: list, add, session, remove")
     _add_account_commands(ac.add_subparsers(dest="account_cmd", required=True))
 
     sk = _parser(sub, "skill", "the Claude skill for e37: install, show")

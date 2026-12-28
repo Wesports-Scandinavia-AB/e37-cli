@@ -86,7 +86,7 @@ def accounts():
     if not names:
         raise E37Error("Inga E37-konton. Lägg till ett med: e37 account add NAMN --dialog "
                        "(eller sätt E37_ACCOUNT/E37_WEBSHOP_ID/E37_API_KEY).")
-    return [_checked(n, keychain.get(n) or {}) for n in names]
+    return [dict(_checked(n, keychain.get(n) or {}), _stored=True) for n in names]
 
 
 def _checked(name, a):
