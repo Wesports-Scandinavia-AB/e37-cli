@@ -1,3 +1,6 @@
+import re
+import subprocess
+import sys
 import unittest
 from unittest.mock import patch
 
@@ -112,6 +115,22 @@ class PromptTests(unittest.TestCase):
         self.assertIn("with hidden answer", args[2])
         self.assertNotIn("012345", " ".join(args))
         self.assertEqual(run.call_args.kwargs["timeout"], 190)
+
+    @unittest.skipUnless(sys.platform == "darwin", "Requires AppleScript")
+    def test_mac_dialog_reply_survives_timeout_check(self):
+        # Run the real AppleScript with a synthetic reply instead of opening a window.
+        run = subprocess.run
+
+        def simulate(args, **kwargs):
+            reply = '{gave up:' + timed_out + ', text returned:"012345"}'
+            script, count = re.subn(r"display dialog [^\n]+", reply, args[2])
+            self.assertEqual(count, 1)
+            return run(["osascript", "-e", script, "test"], **kwargs)
+
+        with patch.object(mfa.subprocess, "run", side_effect=simulate):
+            for timed_out, expected in [("false", "012345"), ("true", "")]:
+                with self.subTest(timed_out=timed_out):
+                    self.assertEqual(mfa._fallback("test"), expected)
 
     def test_mac_cancel_and_timeout(self):
         with patch.object(mfa.sys, "platform", "darwin"), \

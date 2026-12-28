@@ -78,12 +78,13 @@ def _fallback(message):
     if sys.platform != "darwin":
         raise E37Error("Kan inte visa MFA-fönstret. Kör i en terminal med E37_MFA_MODE=terminal, "
                        "eller installera Python med tkinter på din dator.")
+    # AppleScript's implicit result is lost after the timeout check.
     script = ('on run argv\n'
-              'display dialog (item 1 of argv) default answer "" with hidden answer '
+              'set replyRecord to display dialog (item 1 of argv) default answer "" with hidden answer '
               'with title "E37 MFA" buttons {"Avbryt", "Logga in"} '
               'default button "Logga in" cancel button "Avbryt" giving up after 180\n'
-              'if gave up of result then return ""\n'
-              'return text returned of result\nend run')
+              'if gave up of replyRecord then return ""\n'
+              'return text returned of replyRecord\nend run')
     try:
         result = subprocess.run(["osascript", "-e", script, message],
                                 capture_output=True, text=True, timeout=190)
